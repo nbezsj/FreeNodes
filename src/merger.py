@@ -51,6 +51,14 @@ class MergeResult:
     provider_rebuilt: bool = False  # False when a stale artifact was kept as-is
 
 
+# Proxy types that embedded or older client cores reject outright: Mihomo
+# aborts the entire config on one unknown type ("unsupport proxy type: anytls"),
+# which surfaces in clients as a subscription that cannot be loaded at all.
+# Newer cores do support anytls, so these nodes stay in the per-site files
+# (provider.yaml survives a single bad node) but never reach merged.yaml.
+CLIENT_UNSUPPORTED_PROXY_TYPES = {"anytls"}
+
+
 REGION_KEYWORDS: dict[str, list[str]] = {
     "🇭🇰 HK 香港": ["香港", "HK", "Hong Kong", "HongKong", "HKG"],
     "🇯🇵 JP 日本": ["日本", "JP", "Japan", "TYO", "Tokyo", "Osaka", "NRT"],
@@ -177,6 +185,7 @@ class Merger:
         import yaml
 
         all_proxies: list[dict] = []
+        unsupported = 0
         for f in sorted(self.nodes_dir.glob("*.yaml")):
             if f.name in ("merged.yaml", "provider.yaml"):
                 continue
@@ -189,12 +198,20 @@ class Merger:
                     if not isinstance(doc, dict) or not isinstance(doc.get("proxies"), list):
                         continue
                     for index, proxy in enumerate(doc["proxies"], 1):
+                        if isinstance(proxy, dict) and \
+                                str(proxy.get("type", "")).lower() in CLIENT_UNSUPPORTED_PROXY_TYPES:
+                            unsupported += 1
+                            continue
                         if validate_proxy(proxy, f"{f.name}.proxies[{index}]", strict=False).ok:
                             all_proxies.append(proxy)
                         else:
                             print(f"  [merger] yaml filtered invalid proxy in {f.name} at index {index}")
             except Exception as e:
                 print(f"  [merger] yaml skip {f.name}: {e}")
+
+        if unsupported:
+            print(f"  [merger] yaml dropped {unsupported} proxies with client-unsupported types "
+                  f"({', '.join(sorted(CLIENT_UNSUPPORTED_PROXY_TYPES))})")
 
         return self._dedup_proxies(all_proxies)
 

@@ -223,6 +223,62 @@ class TestFileIntegration:
 
 
 # ═══════════════════════════════════════════════════════════════
+# Client-unsupported proxy types
+# ═══════════════════════════════════════════════════════════════
+
+class TestClientUnsupportedTypes:
+    """One rejected type makes older cores refuse the whole merged config."""
+
+    def _site_yaml(self, nodes: Path):
+        nodes.mkdir(parents=True, exist_ok=True)
+        (nodes / "site1.yaml").write_text(
+            "proxies:\n"
+            "  - {name: HK 01, server: 1.1.1.1, port: 443, type: vmess, "
+            "uuid: 418048af-a293-4b99-9b0c-98ca3580dd24}\n"
+            "  - {name: AT 01, server: 3.3.3.3, port: 443, type: anytls, password: secret}\n",
+            encoding="utf-8",
+        )
+
+    def test_anytls_is_dropped_from_merged_yaml(self, tmp_path):
+        nodes = tmp_path / "nodes"
+        self._site_yaml(nodes)
+
+        Merger(nodes_dir=str(nodes)).run()
+
+        doc = yaml.safe_load((nodes / "merged.yaml").read_text(encoding="utf-8"))
+        assert [p["type"] for p in doc["proxies"]] == ["vmess"]
+        names = {g["name"]: g.get("proxies", []) for g in doc["proxy-groups"]}
+        assert "AT 01" not in names["🚀 自动选择"]
+
+    def test_anytls_is_kept_in_per_site_file(self, tmp_path):
+        nodes = tmp_path / "nodes"
+        self._site_yaml(nodes)
+
+        Merger(nodes_dir=str(nodes)).run()
+
+        # Provider mode reads site files directly; the node must survive there.
+        doc = yaml.safe_load((nodes / "site1.yaml").read_text(encoding="utf-8"))
+        assert "anytls" in [p["type"] for p in doc["proxies"]]
+
+    def test_supported_types_are_untouched(self, tmp_path):
+        nodes = tmp_path / "nodes"
+        nodes.mkdir()
+        (nodes / "site1.yaml").write_text(
+            "proxies:\n"
+            "  - {name: HK 01, server: 1.1.1.1, port: 443, type: vmess, "
+            "uuid: 418048af-a293-4b99-9b0c-98ca3580dd24}\n"
+            "  - {name: JP 01, server: 2.2.2.2, port: 443, type: trojan, password: secret}\n"
+            "  - {name: SG 01, server: 4.4.4.4, port: 443, type: hysteria2, password: secret}\n",
+            encoding="utf-8",
+        )
+
+        Merger(nodes_dir=str(nodes)).run()
+
+        doc = yaml.safe_load((nodes / "merged.yaml").read_text(encoding="utf-8"))
+        assert sorted(p["type"] for p in doc["proxies"]) == ["hysteria2", "trojan", "vmess"]
+
+
+# ═══════════════════════════════════════════════════════════════
 # MergeResult dataclass
 # ═══════════════════════════════════════════════════════════════
 
