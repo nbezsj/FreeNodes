@@ -388,6 +388,79 @@ class TestProbeFiltering:
         assert len(yaml.safe_load((nodes / "merged.yaml").read_text(encoding="utf-8"))["proxies"]) == 1
 
 
+class TestLiteSubscription:
+    """lite.yaml keeps only the fastest probed proxies, for mobile clients."""
+
+    @staticmethod
+    def _write_nodes(nodes: Path):
+        nodes.mkdir()
+        (nodes / "site1.yaml").write_text(
+            "proxies:\n"
+            "  - {name: HK 01, server: 1.1.1.1, port: 443, type: vmess, "
+            "uuid: 418048af-a293-4b99-9b0c-98ca3580dd24}\n"
+            "  - {name: JP 01, server: 2.2.2.2, port: 443, type: trojan, password: secret}\n"
+            "  - {name: SG 01, server: 3.3.3.3, port: 443, type: hysteria2, password: secret}\n",
+            encoding="utf-8",
+        )
+
+    def _merge(self, tmp_path, monkeypatch, delays_by_name, lite_nodes, with_probe=True):
+        nodes = tmp_path / "nodes"
+        self._write_nodes(nodes)
+
+        async def fake_probe(items, settings):
+            report = ProbeReport(backend="tcp")
+            for item in items:
+                name = (item.proxy or {}).get("name")
+                if name in delays_by_name:
+                    report.delays[item.key] = delays_by_name[name]
+                    report.alive.add(item.key)
+                else:
+                    report.unprobed.add(item.key)
+            return report
+
+        monkeypatch.setattr("src.merger.probe", fake_probe)
+        result = Merger(
+            nodes_dir=str(nodes),
+            lite_nodes=lite_nodes,
+            probe_settings=ProbeSettings() if with_probe else None,
+        ).run()
+        return result, nodes
+
+    def test_keeps_fastest_nodes_sorted_by_delay(self, tmp_path, monkeypatch):
+        result, nodes = self._merge(
+            tmp_path, monkeypatch, {"HK 01": 800, "JP 01": 120, "SG 01": 400}, lite_nodes=2,
+        )
+
+        doc = yaml.safe_load((nodes / "lite.yaml").read_text(encoding="utf-8"))
+        assert [p["name"] for p in doc["proxies"]] == ["JP 01", "SG 01"]
+        assert result.lite_count == 2
+
+    def test_unmeasured_nodes_are_not_ranked(self, tmp_path, monkeypatch):
+        # SG 01 is UDP-only in reality, so the TCP probe leaves it unprobed.
+        result, nodes = self._merge(
+            tmp_path, monkeypatch, {"HK 01": 800, "JP 01": 120}, lite_nodes=2,
+        )
+
+        doc = yaml.safe_load((nodes / "lite.yaml").read_text(encoding="utf-8"))
+        assert [p["name"] for p in doc["proxies"]] == ["JP 01", "HK 01"]
+
+    def test_zero_cap_disables_the_file(self, tmp_path, monkeypatch):
+        result, nodes = self._merge(
+            tmp_path, monkeypatch, {"HK 01": 800, "JP 01": 120}, lite_nodes=0,
+        )
+
+        assert not (nodes / "lite.yaml").exists()
+        assert result.lite_yaml == ""
+
+    def test_no_probe_means_no_lite_file(self, tmp_path, monkeypatch):
+        result, nodes = self._merge(
+            tmp_path, monkeypatch, {}, lite_nodes=2, with_probe=False,
+        )
+
+        assert not (nodes / "lite.yaml").exists()
+        assert result.lite_yaml == ""
+
+
 class TestMergeResult:
 
     def test_defaults(self):
@@ -395,6 +468,8 @@ class TestMergeResult:
         assert r.merged_txt == ""
         assert r.total_nodes == 0
         assert r.region_count == {}
+        assert r.lite_yaml == ""
+        assert r.lite_count == 0
 
 
 # ═══════════════════════════════════════════════════════════════

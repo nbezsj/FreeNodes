@@ -75,13 +75,15 @@ class Scheduler:
                 site_up_dates={s.name: s.up_date for s in self.config.sites},
                 max_node_age_days=self.config.merge.max_node_age_days,
                 publish_url=self.publish_url,
+                lite_nodes=self.config.merge.lite_nodes,
             )
             merge_result = await merger.run_async()
             print(f"\n  merge: {merge_result.total_nodes} total nodes across "
                   f"{merge_result.txt_sources} txt + {merge_result.yaml_sources} yaml sources")
             print(f"  files: {merge_result.merged_txt or '(skip)'}, "
                   f"{merge_result.merged_yaml or '(skip)'}, "
-                  f"{merge_result.provider_yaml or '(skip)'}")
+                  f"{merge_result.provider_yaml or '(skip)'}, "
+                  f"{merge_result.lite_yaml or '(skip)'}")
 
             # Update README with latest dates
             write_readme(

@@ -38,6 +38,7 @@ llm:
       opencode: 0
       openrouter: 70
 merge:
+  lite_nodes: 300
   max_node_age_days: 14
 output:
   dir: nodes

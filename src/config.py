@@ -70,9 +70,13 @@ class MergeConfig:
     ``max_node_age_days`` excludes per-site files whose last successful crawl is
     older than this many days. A site that keeps failing would otherwise keep
     contributing months-old nodes to ``merged.*`` forever.
+
+    ``lite_nodes`` caps ``lite.yaml``, a small latency-sorted subscription for
+    clients that choke on a few thousand proxies. ``0`` disables the file.
     """
 
     max_node_age_days: int = 14
+    lite_nodes: int = 0
 
 
 @dataclass
@@ -163,6 +167,7 @@ def save_config(config: Config, path: str = "config.yaml"):
         "output": config.output,
         "merge": {
             "max_node_age_days": config.merge.max_node_age_days,
+            "lite_nodes": config.merge.lite_nodes,
         },
         "probe": {
             "enabled": config.probe.enabled,

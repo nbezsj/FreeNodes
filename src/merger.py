@@ -39,6 +39,8 @@ class MergeResult:
     merged_txt: str = ""
     merged_yaml: str = ""
     provider_yaml: str = ""
+    lite_yaml: str = ""
+    lite_count: int = 0
     total_nodes: int = 0
     txt_sources: int = 0
     yaml_sources: int = 0
@@ -83,11 +85,14 @@ class Merger:
 
     def __init__(self, nodes_dir: str = "nodes", probe_settings: ProbeSettings | None = None,
                  site_up_dates: dict[str, str] | None = None,
-                 max_node_age_days: int = 0, publish_url: str | None = None):
+                 max_node_age_days: int = 0, publish_url: str | None = None,
+                 lite_nodes: int = 0):
         self.nodes_dir = Path(nodes_dir)
         self.probe_settings = probe_settings
         self.site_up_dates = site_up_dates or {}
         self.max_node_age_days = max_node_age_days
+        # 0 disables lite.yaml; otherwise it holds this many fastest nodes.
+        self.lite_nodes = lite_nodes
         # None → local file providers; URL prefix → HTTP providers pointing
         # at that exact publication directory (never hard-coded to upstream).
         self.publish_url = publish_url.rstrip("/") if publish_url else None
@@ -150,6 +155,7 @@ class Merger:
         result.merged_yaml = self._write_yaml(yaml_proxies, result)
         result.provider_yaml = self._build_provider(result)
         result.provider_rebuilt = bool(result.provider_yaml)
+        result.lite_yaml = self._write_lite(yaml_proxies, report, result)
         self._print_summary(result)
         return result
 
@@ -346,6 +352,50 @@ class Merger:
             out, self._header(f"Merged {result.yaml_sources} yaml files") + yaml_text
         )
         print(f"  [merger] merged.yaml: {result.yaml_sources} files, {len(stringified)} proxies")
+        return str(out)
+
+    # ── Lite YAML ──
+
+    def _write_lite(self, proxies: list[dict], report: ProbeReport | None,
+                    result: MergeResult) -> str:
+        """Write ``lite.yaml``: the fastest ``lite_nodes`` nodes, latency sorted.
+
+        Mobile clients get slow and memory hungry with a few thousand proxies,
+        so this file keeps only nodes whose port answered within the probe
+        window. Without probe data there is no ranking, so no file is written:
+        an arbitrary subset would be worse than pointing at merged.yaml.
+        """
+        import yaml
+
+        if self.lite_nodes <= 0 or report is None or not report.usable:
+            return ""
+
+        ranked = sorted(
+            (p for p in proxies if _yaml_key(p) in report.delays),
+            key=lambda p: report.delays[_yaml_key(p)],
+        )[:self.lite_nodes]
+        if not ranked:
+            return ""
+
+        stringified = self._stringify_reality_fields(ranked)
+        names = [p["name"] for p in stringified]
+        output = self._base_clash_config(
+            proxies=stringified, groups=self._build_default_groups(names),
+        )
+        yaml_text = yaml.dump(
+            output,
+            Dumper=make_safe_dumper(),
+            allow_unicode=True,
+            default_flow_style=False,
+            sort_keys=False,
+        )
+        out = self.nodes_dir / "lite.yaml"
+        self._write_atomic(
+            out, self._header(f"Lite {len(stringified)} fastest nodes") + yaml_text
+        )
+        result.lite_count = len(stringified)
+        print(f"  [merger] lite.yaml: {len(stringified)} fastest of "
+              f"{len(proxies)} proxies (cap {self.lite_nodes})")
         return str(out)
 
     # ── Provider YAML ──

@@ -99,7 +99,7 @@ def build_readme(config: Config, publish_url: str | None = None,
     merged_links = []
     merged_mirror = []
     provider_is_http = _provider_is_http(nodes_dir, publish_url, merge_result)
-    for fname in ("merged.txt", "merged.yaml", "provider.yaml"):
+    for fname in ("merged.txt", "merged.yaml", "provider.yaml", "lite.yaml"):
         fpath = nodes_dir / fname
         if not fpath.exists():
             continue
