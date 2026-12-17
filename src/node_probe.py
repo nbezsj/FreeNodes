@@ -345,11 +345,13 @@ async def _probe_mihomo(items: list[ProbeItem], settings: ProbeSettings) -> Prob
 
     with tempfile.TemporaryDirectory(prefix="fns-probe-") as temp_dir:
         config_path = Path(temp_dir) / "config.yaml"
+        stderr_path = Path(temp_dir) / "mihomo.err"
         config_path.write_text(
             _mihomo_config(proxies, mixed_port, controller_port, secret),
             encoding="utf-8",
         )
-        process = await _spawn_mihomo(settings.mihomo_binary, config_path)
+        with open(stderr_path, "wb") as err_file:
+            process = await _spawn_mihomo(settings.mihomo_binary, config_path, err_file)
         if process is None:
             report.unavailable = f"failed to start mihomo: {settings.mihomo_binary}"
             return report
@@ -361,16 +363,45 @@ async def _probe_mihomo(items: list[ProbeItem], settings: ProbeSettings) -> Prob
                 timeout=timeout + 5,
             ) as client:
                 if not await _wait_for_controller(client, time.perf_counter() + 30):
-                    report.unavailable = "mihomo API did not become ready"
+                    report.unavailable = ("mihomo API did not become ready"
+                                          + _stderr_tail(stderr_path))
                     return report
                 await _run_delay_checks(client, name_to_key, report, settings, timeout)
         finally:
-            process.terminate()
-            try:
-                await asyncio.wait_for(process.wait(), timeout=10)
-            except asyncio.TimeoutError:
-                process.kill()
+            await _stop_mihomo(process)
     return report
+
+
+def _stderr_tail(path: Path, limit: int = 400) -> str:
+    """Return a short, single-line excerpt of mihomo's stderr for diagnostics."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return ""
+    if not text:
+        return ""
+    return ": " + " ".join(text.split())[-limit:]
+
+
+async def _stop_mihomo(process) -> None:
+    """Shut the probe core down without masking the real failure.
+
+    ``terminate()`` raises ``ProcessLookupError`` (with an empty message) when
+    mihomo already exited, which would otherwise replace the caller's error
+    with a blank ``unavailable`` string and make the probe look healthy.
+    """
+    if process.returncode is None:
+        try:
+            process.terminate()
+        except ProcessLookupError:
+            pass
+    try:
+        await asyncio.wait_for(process.wait(), timeout=10)
+    except (asyncio.TimeoutError, ProcessLookupError):
+        try:
+            process.kill()
+        except ProcessLookupError:
+            pass
 
 
 def _which(binary: str) -> str | None:
@@ -379,7 +410,7 @@ def _which(binary: str) -> str | None:
     return which(binary)
 
 
-async def _spawn_mihomo(binary: str, config_path: Path):
+async def _spawn_mihomo(binary: str, config_path: Path, stderr=None):
     kwargs: dict = {}
     if sys.platform == "win32":
         kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
@@ -387,7 +418,7 @@ async def _spawn_mihomo(binary: str, config_path: Path):
         return await asyncio.create_subprocess_exec(
             binary, "-f", str(config_path),
             stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
+            stderr=stderr if stderr is not None else asyncio.subprocess.DEVNULL,
             **kwargs,
         )
     except OSError:
@@ -439,5 +470,9 @@ async def probe(items: list[ProbeItem], settings: ProbeSettings) -> ProbeReport:
         try:
             return await _probe_mihomo(items, settings)
         except Exception as exc:  # pragma: no cover - environmental failure
-            return ProbeReport(backend="mihomo", unavailable=str(exc))
+            # Never let an exception with an empty message masquerade as a
+            # healthy probe: an empty ``unavailable`` marks the report usable,
+            # which would publish unverified nodes.
+            detail = f"{type(exc).__name__}: {exc}".strip().rstrip(":")
+            return ProbeReport(backend="mihomo", unavailable=detail)
     return ProbeReport(backend=backend, unavailable=f"unknown probe backend: {backend}")

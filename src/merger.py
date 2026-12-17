@@ -238,6 +238,12 @@ class Merger:
               f"({len(txt_lines)} txt + {len(yaml_proxies)} yaml, "
               f"convert_txt={convert_txt})")
         report = await probe(items, self.probe_settings)
+        if items and not report.unavailable and \
+                not (report.alive or report.dead or report.unprobed):
+            # A probe that classifies nothing has not judged the nodes; treat it
+            # like an unusable backend so verified artifacts are never replaced
+            # by an unverified list.
+            report.unavailable = "probe classified no targets"
         result.probe_backend = report.backend
         result.probe_alive = len(report.alive)
         result.probe_dead = len(report.dead)
