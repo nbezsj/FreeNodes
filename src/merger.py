@@ -311,12 +311,20 @@ class Merger:
         kept_txt = [line for line in txt_lines if report.survivor(_txt_key(line))]
         kept_yaml = [proxy for proxy in yaml_proxies if report.survivor(_yaml_key(proxy))]
 
+        # Proxies the probe core refused to parse must never be published: one
+        # bad entry makes the whole subscription unloadable on the client.
+        if report.invalid:
+            print(f"  [merger] dropping {len(report.invalid)} node(s) rejected by mihomo")
+            kept_txt = [line for line in kept_txt if _txt_key(line) not in report.invalid]
+            kept_yaml = [proxy for proxy in kept_yaml if _yaml_key(proxy) not in report.invalid]
+
         if txt_lines and not kept_txt:
             print("  [merger] probe removed every txt node — keeping unfiltered txt")
-            kept_txt = txt_lines
+            kept_txt = [line for line in txt_lines if _txt_key(line) not in report.invalid]
         if yaml_proxies and not kept_yaml:
             print("  [merger] probe removed every yaml proxy — keeping unfiltered yaml")
-            kept_yaml = yaml_proxies
+            kept_yaml = [proxy for proxy in yaml_proxies
+                         if _yaml_key(proxy) not in report.invalid]
 
         # Renaming can only introduce new fingerprints, so a second pass is safe
         # and keeps the output free of name-only duplicates.

@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -33,6 +34,9 @@ from pathlib import Path
 from urllib.parse import quote
 
 PROBE_URL = "http://www.gstatic.com/generate_204"
+
+# ``Parse config error: proxy 2641: invalid REALITY short ID``
+_PROXY_INDEX_RE = re.compile(r"proxy (\d+):")
 
 # Protocols whose transport is TCP, so a TCP handshake says something about
 # whether the endpoint is up. Everything else is left unprobed on purpose.
@@ -67,6 +71,7 @@ class ProbeReport:
     alive: set = field(default_factory=set)
     dead: set = field(default_factory=set)
     unprobed: set = field(default_factory=set)
+    invalid: set = field(default_factory=set)
     unavailable: str = ""
     delays: dict = field(default_factory=dict)
 
@@ -337,8 +342,6 @@ async def _probe_mihomo(items: list[ProbeItem], settings: ProbeSettings) -> Prob
     if not binary.exists() and not _which(settings.mihomo_binary):
         report.unavailable = f"mihomo binary not found: {settings.mihomo_binary}"
         return report
-    proxies = [item.proxy for item in candidates]
-    name_to_key = {item.proxy["name"]: item.key for item in candidates}
     mixed_port, controller_port = _free_port(), _free_port()
     secret = os.urandom(8).hex()
     timeout = settings.timeout_ms / 1000
@@ -346,30 +349,67 @@ async def _probe_mihomo(items: list[ProbeItem], settings: ProbeSettings) -> Prob
     with tempfile.TemporaryDirectory(prefix="fns-probe-") as temp_dir:
         config_path = Path(temp_dir) / "config.yaml"
         stderr_path = Path(temp_dir) / "mihomo.err"
-        config_path.write_text(
-            _mihomo_config(proxies, mixed_port, controller_port, secret),
-            encoding="utf-8",
-        )
-        with open(stderr_path, "wb") as err_file:
-            process = await _spawn_mihomo(settings.mihomo_binary, config_path, err_file)
-        if process is None:
-            report.unavailable = f"failed to start mihomo: {settings.mihomo_binary}"
-            return report
-        try:
-            headers = {"Authorization": f"Bearer {secret}"}
-            async with httpx.AsyncClient(
-                base_url=f"http://127.0.0.1:{controller_port}",
-                headers=headers,
-                timeout=timeout + 5,
-            ) as client:
-                if not await _wait_for_controller(client, time.perf_counter() + 30):
-                    report.unavailable = ("mihomo API did not become ready"
-                                          + _stderr_tail(stderr_path))
-                    return report
-                await _run_delay_checks(client, name_to_key, report, settings, timeout)
-        finally:
-            await _stop_mihomo(process)
+        rejected: set[int] = set()
+
+        # One malformed node aborts the whole config, so drop the offender and
+        # retry. Nodes dropped here are also kept out of the published files.
+        for attempt in range(MAX_REJECTED_PROXIES + 1):
+            active = [(i, item) for i, item in enumerate(candidates) if i not in rejected]
+            if not active:
+                report.unavailable = "every candidate proxy was rejected by mihomo"
+                return report
+            proxies = [item.proxy for _, item in active]
+            name_to_key = {item.proxy["name"]: item.key for _, item in active}
+            config_path.write_text(
+                _mihomo_config(proxies, mixed_port, controller_port, secret),
+                encoding="utf-8",
+            )
+            with open(stderr_path, "wb") as err_file:
+                process = await _spawn_mihomo(settings.mihomo_binary, config_path, err_file)
+            if process is None:
+                report.unavailable = f"failed to start mihomo: {settings.mihomo_binary}"
+                return report
+            try:
+                headers = {"Authorization": f"Bearer {secret}"}
+                async with httpx.AsyncClient(
+                    base_url=f"http://127.0.0.1:{controller_port}",
+                    headers=headers,
+                    timeout=timeout + 5,
+                ) as client:
+                    ready = await _wait_for_controller(client, time.perf_counter() + 30)
+                    if ready:
+                        await _run_delay_checks(client, name_to_key, report, settings, timeout)
+                        return report
+            finally:
+                await _stop_mihomo(process)
+
+            bad_index = _rejected_proxy_index(stderr_path)
+            if bad_index is None or bad_index >= len(active) \
+                    or attempt == MAX_REJECTED_PROXIES:
+                report.unavailable = ("mihomo API did not become ready"
+                                      + _stderr_tail(stderr_path))
+                return report
+            rejected_index, bad_item = active[bad_index]
+            rejected.add(rejected_index)
+            report.invalid.add(bad_item.key)
+            print(f"  [probe] drop node rejected by mihomo: {bad_item.proxy.get('name', '?')}"
+                  f" ({_stderr_tail(stderr_path).lstrip(': ')[:120]})")
     return report
+
+
+MAX_REJECTED_PROXIES = 25
+
+
+def _rejected_proxy_index(path: Path) -> int | None:
+    """Index of the proxy mihomo refused to parse, from its stderr."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    matches = _PROXY_INDEX_RE.findall(text)
+    if not matches:
+        return None
+    return int(matches[-1])
 
 
 def _stderr_tail(path: Path, limit: int = 400) -> str:
@@ -417,7 +457,9 @@ async def _spawn_mihomo(binary: str, config_path: Path, stderr=None):
     try:
         return await asyncio.create_subprocess_exec(
             binary, "-f", str(config_path),
-            stdout=asyncio.subprocess.DEVNULL,
+            # mihomo's fatal log may land on either stream; capture both so a
+            # rejected proxy can be identified.
+            stdout=stderr if stderr is not None else asyncio.subprocess.DEVNULL,
             stderr=stderr if stderr is not None else asyncio.subprocess.DEVNULL,
             **kwargs,
         )
