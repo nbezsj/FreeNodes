@@ -4,6 +4,9 @@ on:
   schedule:
     - cron: "0 4 * * *"   # daily at 12:00 Beijing time (UTC 04:00)
   workflow_dispatch:       # manual trigger
+  push:
+    paths:
+      - ".github/workflows/crawl.yml"   # re-run whenever the pipeline itself changes
 
 jobs:
   crawl:

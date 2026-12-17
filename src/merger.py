@@ -234,6 +234,9 @@ class Merger:
 
         convert_txt = (self.probe_settings.backend or "tcp").strip().lower() == "mihomo"
         items = self._probe_items(txt_lines, yaml_proxies, convert_txt=convert_txt)
+        print(f"  [merger] probe targets: {len(items)} "
+              f"({len(txt_lines)} txt + {len(yaml_proxies)} yaml, "
+              f"convert_txt={convert_txt})")
         report = await probe(items, self.probe_settings)
         result.probe_backend = report.backend
         result.probe_alive = len(report.alive)
