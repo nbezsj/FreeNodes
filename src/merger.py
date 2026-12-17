@@ -60,6 +60,9 @@ class MergeResult:
 # (provider.yaml survives a single bad node) but never reach merged.yaml.
 CLIENT_UNSUPPORTED_PROXY_TYPES = {"anytls"}
 
+# Generated subscriptions must never be ingested as sources on the next run.
+GENERATED_YAML_FILES = {"merged.yaml", "provider.yaml", "lite.yaml"}
+
 
 REGION_KEYWORDS: dict[str, list[str]] = {
     "🇭🇰 HK 香港": ["香港", "HK", "Hong Kong", "HongKong", "HKG"],
@@ -193,7 +196,7 @@ class Merger:
         all_proxies: list[dict] = []
         unsupported = 0
         for f in sorted(self.nodes_dir.glob("*.yaml")):
-            if f.name in ("merged.yaml", "provider.yaml"):
+            if f.name in GENERATED_YAML_FILES:
                 continue
             if self._skip_stale(f.name):
                 continue
@@ -405,7 +408,7 @@ class Merger:
         import yaml
 
         yaml_files = sorted(f for f in self.nodes_dir.glob("*.yaml")
-                           if f.name not in ("merged.yaml", "provider.yaml")
+                           if f.name not in GENERATED_YAML_FILES
                            and not self._skip_stale(f.name))
         if not yaml_files:
             return ""

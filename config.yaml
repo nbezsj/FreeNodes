@@ -43,7 +43,7 @@ merge:
 output:
   dir: nodes
 probe:
-  backend: tcp
+  backend: mihomo
   concurrency: 32
   enabled: true
   max_delay_ms: 3000

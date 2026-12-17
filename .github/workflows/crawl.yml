@@ -25,6 +25,14 @@ jobs:
           pip install playwright
           playwright install --with-deps chromium
 
+      - name: Install Mihomo
+        run: |
+          curl -fL "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.12/mihomo-linux-amd64-compatible-v1.19.12.gz" -o /tmp/mihomo.gz
+          gunzip -c /tmp/mihomo.gz > /tmp/mihomo
+          chmod +x /tmp/mihomo
+          echo "/tmp" >> "$GITHUB_PATH"
+          /tmp/mihomo -v
+
       - name: Run crawler
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}

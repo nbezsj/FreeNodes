@@ -460,6 +460,23 @@ class TestLiteSubscription:
         assert not (nodes / "lite.yaml").exists()
         assert result.lite_yaml == ""
 
+    def test_lite_file_is_not_reused_as_a_source(self, tmp_path):
+        nodes = tmp_path / "nodes"
+        self._write_nodes(nodes)
+        (nodes / "lite.yaml").write_text(
+            "proxies:\n"
+            "  - {name: OLD LITE, server: 4.4.4.4, port: 443, type: trojan, password: old}\n",
+            encoding="utf-8",
+        )
+
+        result = Merger(nodes_dir=str(nodes)).run()
+
+        assert result.yaml_sources == 1
+        merged = yaml.safe_load((nodes / "merged.yaml").read_text(encoding="utf-8"))
+        assert "OLD LITE" not in {p["name"] for p in merged["proxies"]}
+        provider = yaml.safe_load((nodes / "provider.yaml").read_text(encoding="utf-8"))
+        assert "lite" not in provider["proxy-providers"]
+
 
 class TestMergeResult:
 
