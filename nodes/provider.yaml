@@ -1,5 +1,5 @@
 # FreeNodeSpider - Proxy-provider based config (for Clash Meta / Mihomo)
-# Generated: 2026-12-26 04:48:15
+# Generated: 2026-12-27 04:51:39
 # Docs: https://github.com/FreeNodeSpider
 # ------------------------------------------------------------
 allow-lan: true
@@ -32,7 +32,6 @@ proxy-groups:
   - fxrj
   - nodev2ray
   - oneclash
-  - yudou
 - include: (加拿大|CA|Canada|Toronto|YVR|YYZ)
   interval: 300
   name: 🇨🇦 CA 加拿大
@@ -125,7 +124,6 @@ proxy-groups:
   - fxrj
   - nodev2ray
   - oneclash
-  - yudou
 - name: 🌍 手动选择
   proxies:
   - 🚀 自动选择
@@ -217,13 +215,5 @@ proxy-providers:
     interval: 3600
     type: http
     url: https://raw.githubusercontent.com/nbezsj/FreeNodes/refs/heads/main/nodes/oneclash.yaml
-  yudou:
-    health-check:
-      enable: true
-      interval: 300
-      url: http://www.gstatic.com/generate_204
-    interval: 3600
-    type: http
-    url: https://raw.githubusercontent.com/nbezsj/FreeNodes/refs/heads/main/nodes/yudou.yaml
 rules:
 - MATCH,🌍 手动选择
