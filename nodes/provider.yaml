@@ -1,5 +1,5 @@
 # FreeNodeSpider - Proxy-provider based config (for Clash Meta / Mihomo)
-# Generated: 2026-12-29 12:10:54
+# Generated: 2026-12-30 11:43:55
 # Docs: https://github.com/FreeNodeSpider
 # ------------------------------------------------------------
 allow-lan: true
@@ -24,7 +24,6 @@ proxy-groups:
   url: http://www.gstatic.com/generate_204
   use: &id001
   - cfmem
-  - clashmeta
   - clashnode
   - clashstair
   - datiya
@@ -116,7 +115,6 @@ proxy-groups:
   url: http://www.gstatic.com/generate_204
   use:
   - cfmem
-  - clashmeta
   - clashnode
   - clashstair
   - datiya
@@ -151,14 +149,6 @@ proxy-providers:
     interval: 3600
     type: http
     url: https://raw.githubusercontent.com/nbezsj/FreeNodes/refs/heads/main/nodes/cfmem.yaml
-  clashmeta:
-    health-check:
-      enable: true
-      interval: 300
-      url: http://www.gstatic.com/generate_204
-    interval: 3600
-    type: http
-    url: https://raw.githubusercontent.com/nbezsj/FreeNodes/refs/heads/main/nodes/clashmeta.yaml
   clashnode:
     health-check:
       enable: true
